@@ -79,13 +79,13 @@ public final class MainActivity extends Activity {
         markSelected(themeButtons, sp.getInt(Prefs.KEY_THEME, 0));
         root.addView(themeRow);
 
-        root.addView(body("候选词个数（默认 5，可填任意数字）"));
+        root.addView(body("候选词个数（默认 15，可填任意数字）"));
         LinearLayout candRow = new LinearLayout(this);
         candRow.setOrientation(LinearLayout.HORIZONTAL);
         EditText candInput = new EditText(this);
         candInput.setInputType(InputType.TYPE_CLASS_NUMBER);
         candInput.setText(String.valueOf(Prefs.candidateLimit(this)));
-        candInput.setHint("例如 5");
+        candInput.setHint("例如 15");
         candInput.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         candRow.addView(candInput);
@@ -121,7 +121,7 @@ public final class MainActivity extends Activity {
                 + "长按删除键可连续删除。候选词间隔较宽，一行放不下时点候选栏右侧小箭头展开查看全部候选。"));
 
         root.addView(title("关于"));
-        root.addView(body("版本 1.9.3\n"
+        root.addView(body("版本 1.9.4\n"
                 + "本应用不申请联网权限，词库打包在应用内，输入内容只保存在本机。\n"
                 + "中文词库来自开源项目雾凇拼音（rime-ice）的基础词库与通用规范汉字表，"
                 + "按 GNU 通用公共许可证第 3 版（GPL-3.0）使用。\n"

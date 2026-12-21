@@ -8,10 +8,10 @@ public final class Prefs {
     public static final String NAME = "settings";
     public static final String KEY_VIBRATE = "vibrate";
     public static final String KEY_THEME = "theme"; // 0 system, 1 light, 2 dark
-    // v2 key: default dropped from 30 to 5, so old stored values
-    // under "candidates" are ignored and everyone starts at 5.
-    public static final String KEY_CANDIDATES = "candidates_v2"; // max candidates shown
-    public static final int DEFAULT_CANDIDATES = 5;
+    // v3 key: default is now 15 for the 26-key keyboard, so old
+    // stored values are ignored and everyone starts at 15.
+    public static final String KEY_CANDIDATES = "candidates_v3"; // max candidates shown
+    public static final int DEFAULT_CANDIDATES = 15;
 
     private Prefs() {
     }
