@@ -121,7 +121,7 @@ public final class MainActivity extends Activity {
                 + "长按删除键可连续删除。候选词间隔较宽，一行放不下时点候选栏右侧小箭头展开查看全部候选。"));
 
         root.addView(title("关于"));
-        root.addView(body("版本 1.9.5\n"
+        root.addView(body("版本 1.9.6\n"
                 + "本应用不申请联网权限，词库打包在应用内，输入内容只保存在本机。\n"
                 + "中文词库来自开源项目雾凇拼音（rime-ice）的基础词库与通用规范汉字表，"
                 + "按 GNU 通用公共许可证第 3 版（GPL-3.0）使用。\n"

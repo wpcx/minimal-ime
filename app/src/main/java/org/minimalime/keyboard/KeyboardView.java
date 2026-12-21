@@ -356,7 +356,10 @@ rows.add(r5);
 
 private float rowHeightPx() {
 float density = getResources().getDisplayMetrics().density;
-return 70f * density;
+// Large-screen positioning: the 26-key keyboard (ZH/EN) is
+// taller, 84dp per row; number/symbol panels stay at 70dp.
+boolean letters = mode == Mode.ZH || mode == Mode.EN;
+return (letters ? 84f : 70f) * density;
 }
 
 @Override
