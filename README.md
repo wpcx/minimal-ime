@@ -51,3 +51,9 @@
 - 无模糊音、无拼音纠错、无双拼/九宫格/手写/语音
 - 英文无联想词典
 - 首次安装请按设置页引导启用
+
+## 许可证
+
+本项目以 GNU General Public License v3.0 发布，见 `LICENSE`。
+中文词库来自雾凇拼音（rime-ice），同为 GPL-3.0，见
+`dict-src/LICENSE-rime-ice`。
