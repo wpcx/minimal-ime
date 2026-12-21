@@ -8,7 +8,10 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowManager;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -124,6 +127,23 @@ public final class ImeService extends InputMethodService implements KeyboardView
             if (expanded) fillExpanded(dark);
         });
         bar.addView(expandButton);
+
+        // Always-visible hide button at the right end of the
+        // candidate bar: commits any composing text, then slides
+        // the keyboard away.
+        Button hideButton = new Button(this);
+        hideButton.setText("隐藏");
+        hideButton.setTextSize(13);
+        hideButton.setMinWidth(0);
+        hideButton.setMinimumWidth(0);
+        hideButton.setMinHeight(0);
+        hideButton.setMinimumHeight(0);
+        hideButton.setPadding((int) (8 * density), 0, (int) (8 * density), 0);
+        hideButton.setBackgroundColor(0x00000000);
+        hideButton.setTextColor(dark ? 0xFFFFFFFF : 0xFF111111);
+        hideButton.setContentDescription("隐藏键盘");
+        hideButton.setOnClickListener(v -> hideKeyboard());
+        bar.addView(hideButton);
         root.addView(bar);
 
         candidateExpanded = new ScrollView(this);
@@ -192,6 +212,61 @@ public final class ImeService extends InputMethodService implements KeyboardView
     public void onFinishInputView(boolean finishingInput) {
         commitComposingRaw();
         super.onFinishInputView(finishingInput);
+    }
+
+    /** Commit any composing text and slide the keyboard away. */
+    private void hideKeyboard() {
+        commitComposingRaw();
+        requestHideSelf(0);
+    }
+
+    @Override
+    public void onWindowShown() {
+        super.onWindowShown();
+        watchOutsideTouches();
+    }
+
+    /**
+     * Tapping anywhere outside the keyboard (the app area above it)
+     * hides the keyboard. By default an IME window never sees those
+     * touches, so the keyboard stayed up after input was done
+     * unless the host app hid it. FLAG_WATCH_OUTSIDE_TOUCH makes the
+     * system also deliver an ACTION_OUTSIDE event to this window;
+     * the touch itself still goes to the app underneath, so taps
+     * keep working normally (including tapping another input field,
+     * which re-opens the keyboard for that field).
+     */
+    private void watchOutsideTouches() {
+        try {
+            android.view.Window window = getWindow().getWindow();
+            if (window == null) return;
+            window.addFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+            window.getDecorView().setOnTouchListener((v, event) -> {
+                if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
+                    hideKeyboard();
+                }
+                return false;
+            });
+        } catch (Exception ignored) {
+            // The 隐藏 button still works if this ever fails.
+        }
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (composing.length() > 0) {
+                composing.setLength(0);
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null) ic.finishComposingText();
+                refreshCandidates();
+            } else {
+                hideKeyboard();
+            }
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     // ---- key handling ----
