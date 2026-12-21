@@ -40,8 +40,9 @@ public final class ImeService extends InputMethodService implements KeyboardView
     private LinearLayout candidateRow;
     private HorizontalScrollView candidateScroll;
     private ScrollView candidateExpanded;
+    private LinearLayout expandedPanel;
     private LinearLayout expandedInner;
-    private Button expandButton;
+    private View expandButton;
 
     private final StringBuilder composing = new StringBuilder();
     private List<Dict.Candidate> candidates = java.util.Collections.emptyList();
@@ -112,20 +113,18 @@ public final class ImeService extends InputMethodService implements KeyboardView
         candidateScroll.addView(candidateRow);
         bar.addView(candidateScroll);
 
-        expandButton = new Button(this);
-        expandButton.setText("展开");
-        expandButton.setTextSize(13);
-        expandButton.setMinWidth(0);
-        expandButton.setMinimumWidth(0);
-        expandButton.setMinHeight(0);
-        expandButton.setMinimumHeight(0);
-        expandButton.setPadding((int) (8 * density), 0, (int) (8 * density), 0);
-        expandButton.setBackgroundColor(0x00000000);
-        expandButton.setTextColor(dark ? 0xFFFFFFFF : 0xFF111111);
+        // Side arrow at the right of the candidate bar (like the
+        // reference screenshot): a small self-drawn chevron, no
+        // text. Tapping it opens the expanded candidate panel;
+        // it appears only when candidates overflow one row.
+        expandButton = chevronView(0, dark, density);
+        expandButton.setLayoutParams(new LinearLayout.LayoutParams(
+                (int) (40 * density), ViewGroup.LayoutParams.MATCH_PARENT));
+        expandButton.setContentDescription("展开候选");
         expandButton.setOnClickListener(v -> {
             expanded = !expanded;
-            expandButton.setText(expanded ? "收起" : "展开");
-            candidateExpanded.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            expandButton.setContentDescription(expanded ? "收起候选" : "展开候选");
+            expandedPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
             if (expanded) fillExpanded(dark);
         });
         bar.addView(expandButton);
@@ -134,24 +133,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
         // candidate bar: a small downward chevron (self-drawn, so it
         // never depends on a font glyph). Tapping it commits any
         // composing text, then slides the keyboard away.
-        View hideButton = new View(this) {
-            @Override
-            protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                paint.setColor(dark ? 0xFFFFFFFF : 0xFF111111);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(2.5f * density);
-                paint.setStrokeCap(Paint.Cap.ROUND);
-                paint.setStrokeJoin(Paint.Join.ROUND);
-                float cx = getWidth() / 2f;
-                float cy = getHeight() / 2f;
-                float w = 8 * density;
-                float h = 5 * density;
-                canvas.drawLine(cx - w, cy - h, cx, cy + h, paint);
-                canvas.drawLine(cx, cy + h, cx + w, cy - h, paint);
-            }
-        };
+        View hideButton = chevronView(1, dark, density);
         hideButton.setLayoutParams(new LinearLayout.LayoutParams(
                 (int) (44 * density), ViewGroup.LayoutParams.MATCH_PARENT));
         hideButton.setContentDescription("隐藏键盘");
@@ -159,14 +141,56 @@ public final class ImeService extends InputMethodService implements KeyboardView
         bar.addView(hideButton);
         root.addView(bar);
 
+        // Expanded candidate panel, following the reference
+        // screenshot: big two-column candidate cards on the left,
+        // a side rail on the right with up/down paging arrows and
+        // a blue 返回 button that closes the panel.
+        expandedPanel = new LinearLayout(this);
+        expandedPanel.setOrientation(LinearLayout.HORIZONTAL);
+        expandedPanel.setVisibility(View.GONE);
+        expandedPanel.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (240 * density)));
         candidateExpanded = new ScrollView(this);
-        candidateExpanded.setVisibility(View.GONE);
         candidateExpanded.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (150 * density)));
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         expandedInner = new LinearLayout(this);
         expandedInner.setOrientation(LinearLayout.VERTICAL);
         candidateExpanded.addView(expandedInner);
-        root.addView(candidateExpanded);
+        expandedPanel.addView(candidateExpanded);
+
+        LinearLayout rail = new LinearLayout(this);
+        rail.setOrientation(LinearLayout.VERTICAL);
+        rail.setLayoutParams(new LinearLayout.LayoutParams(
+                (int) (60 * density), ViewGroup.LayoutParams.MATCH_PARENT));
+        View pageUp = chevronView(2, dark, density);
+        pageUp.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        pageUp.setContentDescription("候选上一页");
+        pageUp.setOnClickListener(v ->
+                candidateExpanded.smoothScrollBy(0, -candidateExpanded.getHeight()));
+        rail.addView(pageUp);
+        View pageDown = chevronView(1, dark, density);
+        pageDown.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        pageDown.setContentDescription("候选下一页");
+        pageDown.setOnClickListener(v ->
+                candidateExpanded.smoothScrollBy(0, candidateExpanded.getHeight()));
+        rail.addView(pageDown);
+        Button back = new Button(this);
+        back.setText("返回");
+        back.setTextSize(16);
+        back.setTextColor(0xFFFFFFFF);
+        back.setBackgroundColor(0xFF2F6BFF);
+        back.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        back.setOnClickListener(v -> {
+            expanded = false;
+            expandedPanel.setVisibility(View.GONE);
+            expandButton.setContentDescription("展开候选");
+        });
+        rail.addView(back);
+        expandedPanel.addView(rail);
+        root.addView(expandedPanel);
 
         keyboard = new KeyboardView(this);
         keyboard.setDark(dark);
@@ -207,8 +231,8 @@ public final class ImeService extends InputMethodService implements KeyboardView
         super.onStartInputView(info, restarting);
         composing.setLength(0);
         expanded = false;
-        if (candidateExpanded != null) candidateExpanded.setVisibility(View.GONE);
-        if (expandButton != null) expandButton.setText("展开");
+        if (expandedPanel != null) expandedPanel.setVisibility(View.GONE);
+        if (expandButton != null) expandButton.setContentDescription("展开候选");
         int type = info.inputType & InputType.TYPE_MASK_CLASS;
         numericField = type == InputType.TYPE_CLASS_NUMBER
                 || type == InputType.TYPE_CLASS_PHONE
@@ -383,6 +407,11 @@ public final class ImeService extends InputMethodService implements KeyboardView
     }
 
     private Button candidateButton(Dict.Candidate c, int index, boolean dark) {
+        return candidateButton(c, index, dark, true);
+    }
+
+    private Button candidateButton(Dict.Candidate c, int index, boolean dark,
+                                   boolean spaced) {
         Button b = new Button(this);
         b.setText(c.word);
         b.setTextSize(20);
@@ -391,8 +420,21 @@ public final class ImeService extends InputMethodService implements KeyboardView
         b.setTextColor(index == 0
                 ? (dark ? 0xFF9EC1E8 : 0xFF3A6EA5)
                 : (dark ? 0xFFFFFFFF : 0xFF111111));
-        float density = getResources().getDisplayMetrics().density;
-        b.setPadding((int) (6 * density), 0, (int) (6 * density), 0);
+        if (spaced) {
+            // Candidate words sit 4 characters apart in the bar:
+            // 2 characters of padding on each side (one character =
+            // the 20sp candidate text size). The first word stays
+            // near the left edge.
+            float scaledDensity =
+                    getResources().getDisplayMetrics().scaledDensity;
+            float density = getResources().getDisplayMetrics().density;
+            int pad = (int) (40 * scaledDensity);
+            int left = index == 0 ? (int) (12 * density) : pad;
+            b.setPadding(left, 0, pad, 0);
+        } else {
+            float density = getResources().getDisplayMetrics().density;
+            b.setPadding((int) (6 * density), 0, (int) (6 * density), 0);
+        }
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setMinHeight(0);
@@ -410,23 +452,77 @@ public final class ImeService extends InputMethodService implements KeyboardView
             candidateRow.addView(candidateButton(candidates.get(i), i, dark));
         }
         candidateScroll.scrollTo(0, 0);
+        // With the wide spacing, even 5 candidates may not fit one
+        // row: show 展开 whenever the row actually overflows (the
+        // bar also scrolls sideways), not only above 5 candidates.
+        candidateRow.post(() -> {
+            boolean overflow = candidateRow.getWidth()
+                    > candidateScroll.getWidth();
+            expandButton.setVisibility(
+                    candidates.size() > 5 || overflow
+                            ? View.VISIBLE : View.INVISIBLE);
+        });
         if (expanded) fillExpanded(dark);
     }
 
     private void fillExpanded(boolean dark) {
         expandedInner.removeAllViews();
-        int perRow = 5;
+        float density = getResources().getDisplayMetrics().density;
+        int perRow = 2;
         for (int start = 0; start < candidates.size(); start += perRow) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             for (int i = start; i < Math.min(start + perRow, candidates.size()); i++) {
-                Button b = candidateButton(candidates.get(i), i, dark);
-                b.setLayoutParams(new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                Button b = candidateButton(candidates.get(i), i, dark, false);
+                b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+                b.setPadding((int) (16 * density), 0, (int) (8 * density), 0);
+                b.setBackgroundColor(dark ? 0xFF2C2C2E : 0xFFFFFFFF);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, (int) (56 * density), 1f);
+                int m = (int) (4 * density);
+                lp.setMargins(m, m, m, m);
+                b.setLayoutParams(lp);
                 row.addView(b);
+            }
+            if (start + perRow > candidates.size()
+                    && candidates.size() % perRow == 1) {
+                View spacer = new View(this);
+                spacer.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, (int) (56 * density), 1f));
+                row.addView(spacer);
             }
             expandedInner.addView(row);
         }
+    }
+
+    /** Self-drawn chevron: direction 0 = right, 1 = down, 2 = up. */
+    private View chevronView(int direction, boolean dark, float density) {
+        return new View(this) {
+            @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                paint.setColor(dark ? 0xFFFFFFFF : 0xFF111111);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(2.5f * density);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                float cx = getWidth() / 2f;
+                float cy = getHeight() / 2f;
+                float w = 8 * density;
+                float h = 5 * density;
+                if (direction == 0) {
+                    canvas.drawLine(cx - h, cy - w, cx + h, cy, paint);
+                    canvas.drawLine(cx + h, cy, cx - h, cy + w, paint);
+                } else if (direction == 1) {
+                    canvas.drawLine(cx - w, cy - h, cx, cy + h, paint);
+                    canvas.drawLine(cx, cy + h, cx + w, cy - h, paint);
+                } else {
+                    canvas.drawLine(cx - w, cy + h, cx, cy - h, paint);
+                    canvas.drawLine(cx, cy - h, cx + w, cy + h, paint);
+                }
+            }
+        };
     }
 
     /**
