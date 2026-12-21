@@ -487,20 +487,21 @@ public final class ImeService extends InputMethodService implements KeyboardView
     private void fillExpanded(boolean dark) {
         expandedInner.removeAllViews();
         float density = getResources().getDisplayMetrics().density;
-        // Column rule by word length, packed into rows of 10 units:
-        // 1 character = 2 units (5 columns), 2 characters = 3 units
-        // (3 columns), 3 or more characters = 5 units (2 columns).
+        // Column rule by word length, packed into rows of 20 units
+        // (flow layout like the reference screenshot):
+        // 1 character = 4 units (5 columns), 2 = 5, 3 = 8,
+        // 4 = 10 (2 columns), 5 or more = 13.
         LinearLayout row = null;
         int used = 0;
         for (int i = 0; i < candidates.size(); i++) {
             Dict.Candidate c = candidates.get(i);
             int len = c.word.length();
-            int span = len <= 1 ? 2 : len == 2 ? 3 : 5;
-            if (row == null || used + span > 10) {
-                if (row != null && used < 10) {
+            int span = len <= 1 ? 4 : len == 2 ? 5 : len == 3 ? 8 : len == 4 ? 10 : 13;
+            if (row == null || used + span > 20) {
+                if (row != null && used < 20) {
                     View spacer = new View(this);
                     spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                            0, (int) (56 * density), 10 - used));
+                            0, (int) (56 * density), 20 - used));
                     row.addView(spacer);
                 }
                 row = new LinearLayout(this);
@@ -520,10 +521,10 @@ public final class ImeService extends InputMethodService implements KeyboardView
             row.addView(b);
             used += span;
         }
-        if (row != null && used < 10) {
+        if (row != null && used < 20) {
             View spacer = new View(this);
             spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, (int) (56 * density), 10 - used));
+                    0, (int) (56 * density), 20 - used));
             row.addView(spacer);
         }
         candidateExpanded.scrollTo(0, 0);
