@@ -8,7 +8,10 @@ public final class Prefs {
     public static final String NAME = "settings";
     public static final String KEY_VIBRATE = "vibrate";
     public static final String KEY_THEME = "theme"; // 0 system, 1 light, 2 dark
-    public static final String KEY_CANDIDATES = "candidates"; // max candidates shown
+    // v2 key: default dropped from 30 to 5, so old stored values
+    // under "candidates" are ignored and everyone starts at 5.
+    public static final String KEY_CANDIDATES = "candidates_v2"; // max candidates shown
+    public static final int DEFAULT_CANDIDATES = 5;
 
     private Prefs() {
     }
@@ -22,7 +25,11 @@ public final class Prefs {
     }
 
     public static int candidateLimit(Context ctx) {
-        return get(ctx).getInt(KEY_CANDIDATES, 30);
+        int v = get(ctx).getInt(KEY_CANDIDATES, DEFAULT_CANDIDATES);
+        // Any positive number the user typed is honoured; clamp only
+        // against nonsense / runaway values.
+        if (v < 1) return DEFAULT_CANDIDATES;
+        return Math.min(v, 999);
     }
 
     public static boolean dark(Context ctx) {

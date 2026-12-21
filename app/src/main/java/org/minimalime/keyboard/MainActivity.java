@@ -5,8 +5,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -77,28 +79,38 @@ public final class MainActivity extends Activity {
         markSelected(themeButtons, sp.getInt(Prefs.KEY_THEME, 0));
         root.addView(themeRow);
 
-        root.addView(body("候选词个数"));
+        root.addView(body("候选词个数（默认 5，可填任意数字）"));
         LinearLayout candRow = new LinearLayout(this);
         candRow.setOrientation(LinearLayout.HORIZONTAL);
-        int[] candValues = {15, 30, 60};
-        Button[] candButtons = new Button[3];
-        for (int i = 0; i < 3; i++) {
-            final int value = candValues[i];
-            final int index = i;
-            Button b = new Button(this);
-            b.setText(String.valueOf(value));
-            b.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            b.setOnClickListener(v -> {
-                sp.edit().putInt(Prefs.KEY_CANDIDATES, value).apply();
-                markSelected(candButtons, index);
-            });
-            candButtons[i] = b;
-            candRow.addView(b);
-        }
-        int current = sp.getInt(Prefs.KEY_CANDIDATES, 30);
-        markSelected(candButtons, current == 15 ? 0 : current == 60 ? 2 : 1);
+        EditText candInput = new EditText(this);
+        candInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        candInput.setText(String.valueOf(Prefs.candidateLimit(this)));
+        candInput.setHint("例如 5");
+        candInput.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        candRow.addView(candInput);
+        TextView candStatus = body("");
+        Button candSave = new Button(this);
+        candSave.setText("保存");
+        candSave.setOnClickListener(v -> {
+            String text = candInput.getText().toString().trim();
+            int value;
+            try {
+                value = Integer.parseInt(text);
+            } catch (NumberFormatException e) {
+                value = -1;
+            }
+            if (value < 1 || value > 999) {
+                candStatus.setText("请输入 1 到 999 之间的数字。");
+                candInput.setText(String.valueOf(Prefs.candidateLimit(this)));
+                return;
+            }
+            sp.edit().putInt(Prefs.KEY_CANDIDATES, value).apply();
+            candStatus.setText("已保存：候选词个数 " + value + "。");
+        });
+        candRow.addView(candSave);
         root.addView(candRow);
+        root.addView(candStatus);
 
         root.addView(title("使用说明"));
         root.addView(body("中文：26 键全拼，点候选词上屏，空格选第一个候选。\n"
@@ -109,7 +121,7 @@ public final class MainActivity extends Activity {
                 + "长按删除键可连续删除。候选栏右侧「展开」可查看更多候选。"));
 
         root.addView(title("关于"));
-        root.addView(body("版本 1.9.1\n"
+        root.addView(body("版本 1.9.2\n"
                 + "本应用不申请联网权限，词库打包在应用内，输入内容只保存在本机。\n"
                 + "中文词库来自开源项目雾凇拼音（rime-ice）的基础词库与通用规范汉字表，"
                 + "按 GNU 通用公共许可证第 3 版（GPL-3.0）使用。\n"
