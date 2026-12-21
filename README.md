@@ -11,9 +11,23 @@
 ## 词库
 
 中文词库来自开源项目雾凇拼音（rime-ice）的 `cn_dicts/base.dict.yaml`
-与 `cn_dicts/8105.dict.yaml`，按 GPL-3.0 使用。转换脚本见
-`tools/convert_dict.py`，产物为 `app/src/main/assets/dict.txt`
-（407,410 条）。应用内「关于」页有纯文本许可说明。
+与 `cn_dicts/8105.dict.yaml`，按 GPL-3.0 使用（许可见
+`dict-src/LICENSE-rime-ice`）。转换脚本见 `tools/convert_dict.py`，
+产物为 `app/src/main/assets/dict.txt`（407,410 条）。
+应用内「关于」页有纯文本许可说明。
+
+两个大文件因上传大小限制以 gzip+base64 分片形式存放在仓库里，
+构建/转换时会自动还原，无需手动处理：
+
+- `dict-data/dict.txt.gz.b64.part1`、`part2` → `app/src/main/assets/dict.txt`
+  （`build.sh` 自动拼装）
+- `dict-src/base.dict.yaml.gz.b64.part1`～`part3` → `dict-src/base.dict.yaml`
+  （`tools/convert_dict.py` 自动还原）
+
+手动还原示例：
+
+    cat dict-data/dict.txt.gz.b64.part1 dict-data/dict.txt.gz.b64.part2 \
+      | base64 -d | gzip -d > app/src/main/assets/dict.txt
 
 候选引擎支持：精确匹配、前缀匹配、简拼（首字母）、连续拼音整句
 切分（动态规划），并按词频排序；选过的词会在本机学习加权。

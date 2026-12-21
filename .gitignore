@@ -3,3 +3,6 @@ build/
 keystore.jks
 *.jks
 *.keystore
+# assembled locally from split parts (see README)
+app/src/main/assets/dict.txt
+dict-src/base.dict.yaml

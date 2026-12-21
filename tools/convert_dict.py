@@ -5,10 +5,21 @@ Output lines: pinyin_with_apostrophes<TAB>word<TAB>weight
 Sorted by pinyin (apostrophes removed for sort key) then weight desc.
 Source: rime-ice (GPL-3.0), cn_dicts/base.dict.yaml + cn_dicts/8105.dict.yaml
 """
-import os, sys
+import base64, glob, gzip, os, sys
 
 SRC = os.path.join(os.path.dirname(__file__), '..', 'dict-src')
 OUT = os.path.join(os.path.dirname(__file__), '..', 'app/src/main/assets/dict.txt')
+
+# base.dict.yaml is stored in the repo as split gzip+base64 parts
+# (dict-src/base.dict.yaml.gz.b64.part*) because of upload size limits;
+# restore it on first use.
+_base = os.path.join(SRC, 'base.dict.yaml')
+if not os.path.exists(_base):
+    _parts = sorted(glob.glob(os.path.join(SRC, 'base.dict.yaml.gz.b64.part*')))
+    _b64 = b''.join(open(p, 'rb').read() for p in _parts)
+    with open(_base, 'wb') as _f:
+        _f.write(gzip.decompress(base64.b64decode(_b64)))
+    print('restored base.dict.yaml from', len(_parts), 'parts')
 
 entries = {}  # (pinyin_joined, word) -> [syllables, weight]
 

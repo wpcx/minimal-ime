@@ -16,6 +16,16 @@ fi
 BT="$SDK/build-tools/36.0.0"
 ANDROID_JAR="$SDK/platforms/android-36/android.jar"
 OUT=build
+
+# dictionary asset: stored in the repo as split gzip+base64 parts
+# (dict-data/dict.txt.gz.b64.part*) because of upload size limits;
+# assemble it before packaging.
+if [ ! -f app/src/main/assets/dict.txt ]; then
+  mkdir -p app/src/main/assets
+  cat dict-data/dict.txt.gz.b64.part1 dict-data/dict.txt.gz.b64.part2 \
+    | base64 -d | gzip -d > app/src/main/assets/dict.txt
+fi
+
 rm -rf "$OUT"
 mkdir -p "$OUT/res" "$OUT/gen" "$OUT/classes" "$OUT/dex"
 
