@@ -1,0 +1,39 @@
+# 极简输入法（MinimalIME）
+
+原创 Android 输入法，只有中文拼音（26 键全拼）、英文、数字、标点和特殊符号。
+
+- 无 emoji、无剪贴板、无常用语、无账号、无统计
+- 无任何可点击链接：键盘、设置页、关于页均无网址/邮箱/反馈/商店入口
+- 无弹窗：无广告、无提示、无更新弹窗
+- 完全离线：不申请 INTERNET 权限，词库打包在 APK 内
+- 深浅色跟随系统（也可手动选），按键震动可关，候选个数可选
+
+## 词库
+
+中文词库来自开源项目雾凇拼音（rime-ice）的 `cn_dicts/base.dict.yaml`
+与 `cn_dicts/8105.dict.yaml`，按 GPL-3.0 使用。转换脚本见
+`tools/convert_dict.py`，产物为 `app/src/main/assets/dict.txt`
+（407,410 条）。应用内「关于」页有纯文本许可说明。
+
+候选引擎支持：精确匹配、前缀匹配、简拼（首字母）、连续拼音整句
+切分（动态规划），并按词频排序；选过的词会在本机学习加权。
+
+## 构建
+
+纯 Java，无第三方依赖，用 Android SDK 工具链手动构建。
+需要 Android SDK（build-tools 36.0.0、platform android-36）：
+
+    export ANDROID_HOME=/path/to/android-sdk
+    export KEYSTORE_PASS='your-own-keystore-password'
+    bash build.sh
+
+产物：`minimal-ime-26key.apk`
+包名 `org.minimalime.keyboard`，minSdk 26，targetSdk 35。
+签名密钥 `keystore.jks` 首次构建时在本机自签名生成，不随源码分发；
+升级安装需用同一密钥，请自行妥善保管，不要提交到仓库。
+
+## 已知不足
+
+- 无模糊音、无拼音纠错、无双拼/九宫格/手写/语音
+- 英文无联想词典
+- 首次安装请按设置页引导启用
