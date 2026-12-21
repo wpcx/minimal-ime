@@ -252,55 +252,6 @@ public final class ImeService extends InputMethodService implements KeyboardView
         requestHideSelf(0);
     }
 
-    @Override
-    public void onWindowShown() {
-        super.onWindowShown();
-        watchOutsideTouches();
-    }
-
-    /**
-     * Tapping anywhere outside the keyboard (the app area above it)
-     * hides the keyboard. By default an IME window never sees those
-     * touches, so the keyboard stayed up after input was done
-     * unless the host app hid it. FLAG_WATCH_OUTSIDE_TOUCH makes the
-     * system also deliver an ACTION_OUTSIDE event to this window;
-     * the touch itself still goes to the app underneath, so taps
-     * keep working normally (including tapping another input field,
-     * which re-opens the keyboard for that field).
-     */
-    private void watchOutsideTouches() {
-        try {
-            android.view.Window window = getWindow().getWindow();
-            if (window == null) return;
-            window.addFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
-            window.getDecorView().setOnTouchListener((v, event) -> {
-                if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
-                    hideKeyboard();
-                }
-                return false;
-            });
-        } catch (Exception ignored) {
-            // The 隐藏 button still works if this ever fails.
-        }
-    }
-
-    @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (composing.length() > 0) {
-                composing.setLength(0);
-                InputConnection ic = getCurrentInputConnection();
-                if (ic != null) ic.finishComposingText();
-                refreshCandidates();
-            } else {
-                hideKeyboard();
-            }
-            return true;
-        }
-        return super.onKeyDown(keyCode, event);
-    }
-
     // ---- key handling ----
 
     @Override
