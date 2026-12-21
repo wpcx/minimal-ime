@@ -8,26 +8,33 @@
 - 完全离线：不申请 INTERNET 权限，词库打包在 APK 内
 - 深浅色跟随系统（也可手动选），按键震动可关，候选个数可选
 
+## 截图
+
+| 中文键盘 | 英文键盘 |
+| --- | --- |
+| <img src="docs/screenshots/screenshot-zh.png" width="360"> | <img src="docs/screenshots/screenshot-en.png" width="360"> |
+| 符号键盘 | 数字键盘 |
+| <img src="docs/screenshots/screenshot-symbols.png" width="360"> | <img src="docs/screenshots/screenshot-numbers.png" width="360"> |
+
 ## 词库
 
-中文词库来自开源项目雾凇拼音（rime-ice）的 `cn_dicts/base.dict.yaml`
-与 `cn_dicts/8105.dict.yaml`，按 GPL-3.0 使用（许可见
-`dict-src/LICENSE-rime-ice`）。转换脚本见 `tools/convert_dict.py`，
-产物为 `app/src/main/assets/dict.txt`（407,410 条）。
+中文词库来自开源项目雾凇拼音（rime-ice）的`cn_dicts/base.dict.yaml`
+与`cn_dicts/8105.dict.yaml`，按 GPL-3.0 使用（许可见
+`dict-src/LICENSE-rime-ice`）。转换脚本见`tools/convert_dict.py`，
+产物为`app/src/main/assets/dict.txt`（407,410 条）。
 应用内「关于」页有纯文本许可说明。
 
 两个大文件因上传大小限制以 gzip+base64 分片形式存放在仓库里，
 构建/转换时会自动还原，无需手动处理：
-
-- `dict-data/dict.txt.gz.b64.part1`、`part2` → `app/src/main/assets/dict.txt`
-  （`build.sh` 自动拼装）
-- `dict-src/base.dict.yaml.gz.b64.part1`～`part3` → `dict-src/base.dict.yaml`
-  （`tools/convert_dict.py` 自动还原）
+- `dict-data/dict.txt.gz.b64.part1`、`part2`→`app/src/main/assets/dict.txt`
+  （`build.sh`自动拼装）
+- `dict-src/base.dict.yaml.gz.b64.part1`～`part3`→`dict-src/base.dict.yaml`
+  （`tools/convert_dict.py`自动还原）
 
 手动还原示例：
 
     cat dict-data/dict.txt.gz.b64.part1 dict-data/dict.txt.gz.b64.part2 \
-      | base64 -d | gzip -d > app/src/main/assets/dict.txt
+    | base64 -d | gzip -d > app/src/main/assets/dict.txt
 
 候选引擎支持：精确匹配、前缀匹配、简拼（首字母）、连续拼音整句
 切分（动态规划），并按词频排序；选过的词会在本机学习加权。
@@ -42,8 +49,8 @@
     bash build.sh
 
 产物：`minimal-ime-26key.apk`
-包名 `org.minimalime.keyboard`，minSdk 26，targetSdk 35。
-签名密钥 `keystore.jks` 首次构建时在本机自签名生成，不随源码分发；
+包名`org.minimalime.keyboard`，minSdk 26，targetSdk 35。
+签名密钥`keystore.jks`首次构建时在本机自签名生成，不随源码分发；
 升级安装需用同一密钥，请自行妥善保管，不要提交到仓库。
 
 ## 已知不足
@@ -54,6 +61,6 @@
 
 ## 许可证
 
-本项目以 GNU General Public License v3.0 发布，见 `LICENSE`。
+本项目以 GNU General Public License v3.0 发布，见`LICENSE`。
 中文词库来自雾凇拼音（rime-ice），同为 GPL-3.0，见
 `dict-src/LICENSE-rime-ice`。
