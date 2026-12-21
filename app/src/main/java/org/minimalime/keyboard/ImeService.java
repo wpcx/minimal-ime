@@ -122,9 +122,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
                 (int) (40 * density), ViewGroup.LayoutParams.MATCH_PARENT));
         expandButton.setContentDescription("展开候选");
         expandButton.setOnClickListener(v -> {
-            expanded = !expanded;
-            expandButton.setContentDescription(expanded ? "收起候选" : "展开候选");
-            expandedPanel.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            setExpanded(!expanded);
             if (expanded) fillExpanded(dark);
         });
         bar.addView(expandButton);
@@ -142,9 +140,11 @@ public final class ImeService extends InputMethodService implements KeyboardView
         root.addView(bar);
 
         // Expanded candidate panel, following the reference
-        // screenshot: big two-column candidate cards on the left,
-        // a side rail on the right with up/down paging arrows and
-        // a blue 返回 button that closes the panel.
+        // screenshot: candidate cards on the left, a side rail on
+        // the right with up/down paging arrows and a blue 返回
+        // button. The panel lives INSIDE the input method: it
+        // takes the keyboard's place at the same height instead
+        // of stacking above it and growing the window.
         expandedPanel = new LinearLayout(this);
         expandedPanel.setOrientation(LinearLayout.HORIZONTAL);
         expandedPanel.setVisibility(View.GONE);
@@ -183,11 +183,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
         back.setBackgroundColor(0xFF2F6BFF);
         back.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        back.setOnClickListener(v -> {
-            expanded = false;
-            expandedPanel.setVisibility(View.GONE);
-            expandButton.setContentDescription("展开候选");
-        });
+        back.setOnClickListener(v -> setExpanded(false));
         rail.addView(back);
         expandedPanel.addView(rail);
         root.addView(expandedPanel);
@@ -231,8 +227,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
         super.onStartInputView(info, restarting);
         composing.setLength(0);
         expanded = false;
-        if (expandedPanel != null) expandedPanel.setVisibility(View.GONE);
-        if (expandButton != null) expandButton.setContentDescription("展开候选");
+        if (expandedPanel != null) setExpanded(false);
         int type = info.inputType & InputType.TYPE_MASK_CLASS;
         numericField = type == InputType.TYPE_CLASS_NUMBER
                 || type == InputType.TYPE_CLASS_PHONE
@@ -392,6 +387,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
         // even if the candidate only matched part of it.
         composing.setLength(0);
         ic.finishComposingText();
+        if (expanded) setExpanded(false);
         refreshCandidates();
     }
 
@@ -465,34 +461,72 @@ public final class ImeService extends InputMethodService implements KeyboardView
         if (expanded) fillExpanded(dark);
     }
 
+    /**
+     * Show/hide the expanded candidate panel inside the IME: the
+     * panel replaces the keyboard at exactly the keyboard's
+     * height, so the input method never grows taller and nothing
+     * is stacked above it.
+     */
+    private void setExpanded(boolean show) {
+        expanded = show;
+        if (expandButton != null) {
+            expandButton.setContentDescription(show ? "收起候选" : "展开候选");
+        }
+        if (expandedPanel == null) return;
+        if (show && keyboard != null && keyboard.getHeight() > 0) {
+            ViewGroup.LayoutParams lp = expandedPanel.getLayoutParams();
+            lp.height = keyboard.getHeight();
+            expandedPanel.setLayoutParams(lp);
+        }
+        expandedPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (keyboard != null) {
+            keyboard.setVisibility(show ? View.GONE : View.VISIBLE);
+        }
+    }
+
     private void fillExpanded(boolean dark) {
         expandedInner.removeAllViews();
         float density = getResources().getDisplayMetrics().density;
-        int perRow = 2;
-        for (int start = 0; start < candidates.size(); start += perRow) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int i = start; i < Math.min(start + perRow, candidates.size()); i++) {
-                Button b = candidateButton(candidates.get(i), i, dark, false);
-                b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-                b.setPadding((int) (16 * density), 0, (int) (8 * density), 0);
-                b.setBackgroundColor(dark ? 0xFF2C2C2E : 0xFFFFFFFF);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, (int) (56 * density), 1f);
-                int m = (int) (4 * density);
-                lp.setMargins(m, m, m, m);
-                b.setLayoutParams(lp);
-                row.addView(b);
+        // Column rule by word length, packed into rows of 10 units:
+        // 1 character = 2 units (5 columns), 2 characters = 3 units
+        // (3 columns), 3 or more characters = 5 units (2 columns).
+        LinearLayout row = null;
+        int used = 0;
+        for (int i = 0; i < candidates.size(); i++) {
+            Dict.Candidate c = candidates.get(i);
+            int len = c.word.length();
+            int span = len <= 1 ? 2 : len == 2 ? 3 : 5;
+            if (row == null || used + span > 10) {
+                if (row != null && used < 10) {
+                    View spacer = new View(this);
+                    spacer.setLayoutParams(new LinearLayout.LayoutParams(
+                            0, (int) (56 * density), 10 - used));
+                    row.addView(spacer);
+                }
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                expandedInner.addView(row);
+                used = 0;
             }
-            if (start + perRow > candidates.size()
-                    && candidates.size() % perRow == 1) {
-                View spacer = new View(this);
-                spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                        0, (int) (56 * density), 1f));
-                row.addView(spacer);
-            }
-            expandedInner.addView(row);
+            Button b = candidateButton(c, i, dark, false);
+            b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            b.setPadding((int) (16 * density), 0, (int) (8 * density), 0);
+            b.setBackgroundColor(dark ? 0xFF2C2C2E : 0xFFFFFFFF);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, (int) (56 * density), span);
+            int m = (int) (4 * density);
+            lp.setMargins(m, m, m, m);
+            b.setLayoutParams(lp);
+            row.addView(b);
+            used += span;
         }
+        if (row != null && used < 10) {
+            View spacer = new View(this);
+            spacer.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, (int) (56 * density), 10 - used));
+            row.addView(spacer);
+        }
+        candidateExpanded.scrollTo(0, 0);
     }
 
     /** Self-drawn chevron: direction 0 = right, 1 = down, 2 = up. */
