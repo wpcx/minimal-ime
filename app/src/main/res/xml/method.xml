@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="org.minimalime.keyboard.MainActivity"
-    android:supportsSwitchingToNextInputMethod="false">
+    android:supportsSwitchingToNextInputMethod="true">
     <subtype
         android:label="中文拼音"
         android:imeSubtypeLocale="zh_CN"
+        android:imeSubtypeMode="keyboard" />
+    <subtype
+        android:label="English"
+        android:imeSubtypeLocale="en_US"
         android:imeSubtypeMode="keyboard" />
 </input-method>

@@ -36,6 +36,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
 
     private final Dict dict = new Dict();
     private KeyboardView keyboard;
+    private InputRootLayout inputFrame;
     private LinearLayout root;
     private LinearLayout candidateRow;
     private HorizontalScrollView candidateScroll;
@@ -48,15 +49,24 @@ public final class ImeService extends InputMethodService implements KeyboardView
     private List<Dict.Candidate> candidates = java.util.Collections.emptyList();
     private boolean expanded = false;
     private boolean numericField = false;
+    private boolean passwordField = false;
     private final Map<String, Integer> boost = new HashMap<>();
 
     @Override
     public void onCreate() {
         super.onCreate();
-        loadBoost();
+        try {
+            loadBoost();
+        } catch (Exception ignored) {
+            // Learning data must never block the keyboard.
+        }
         dict.setBoost(boost);
         new Thread(() -> {
-            dict.load(getApplicationContext());
+            try {
+                dict.load(getApplicationContext());
+            } catch (Exception ignored) {
+                // Dictionary failure still leaves EN/NUM keyboards.
+            }
             if (composing.length() > 0) {
                 android.os.Handler h = new android.os.Handler(getMainLooper());
                 h.post(() -> refreshCandidates());
@@ -65,7 +75,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
     }
 
     private void loadBoost() {
-        SharedPreferences sp = getSharedPreferences("learning", MODE_PRIVATE);
+        SharedPreferences sp = learningPrefs();
         for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
             if (e.getValue() instanceof Integer) {
                 boost.put(e.getKey(), (Integer) e.getValue());
@@ -73,11 +83,22 @@ public final class ImeService extends InputMethodService implements KeyboardView
         }
     }
 
+    private SharedPreferences learningPrefs() {
+        try {
+            Context dps = createDeviceProtectedStorageContext();
+            if (dps != null) {
+                return dps.getSharedPreferences("learning", MODE_PRIVATE);
+            }
+        } catch (Exception ignored) {
+        }
+        return getSharedPreferences("learning", MODE_PRIVATE);
+    }
+
     private void saveBoost(String word) {
+        if (passwordField) return; // never learn from password fields
         int v = boost.containsKey(word) ? boost.get(word) + 1 : 1;
         boost.put(word, v);
-        getSharedPreferences("learning", MODE_PRIVATE)
-                .edit().putInt(word, v).apply();
+        learningPrefs().edit().putInt(word, v).apply();
     }
 
     @Override
@@ -92,6 +113,22 @@ public final class ImeService extends InputMethodService implements KeyboardView
         // the candidate-bar area for first-row keys.
         root.setClipChildren(false);
         root.setClipToPadding(false);
+        // Keep keys clear of the navigation/gesture bar when the
+        // IME window extends behind it (system-default use).
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int bottom = 0;
+            try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    bottom = insets.getInsets(
+                            android.view.WindowInsets.Type.navigationBars()).bottom;
+                } else {
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+            } catch (Exception ignored) {
+            }
+            v.setPadding(0, 0, 0, bottom);
+            return insets;
+        });
 
         // candidate bar
         LinearLayout bar = new LinearLayout(this);
@@ -206,10 +243,27 @@ public final class ImeService extends InputMethodService implements KeyboardView
         // to the top. InputRootLayout measures the content first
         // and forces the overlay to exactly the content size, so
         // the overlay can never inflate the window height.
+        // Full-screen transparent intercept layer (test build):
+        // taps above the keyboard are caught by the IME itself and
+        // hide it, instead of penetrating to the app underneath.
+        // No window outside-touch flags and no back-key handling,
+        // which blocked Xiaomi edge-swipe back in v1.9-v1.9.6.
+        // Keyboard content stays pinned to the bottom.
         InputRootLayout frame = new InputRootLayout(this);
+        inputFrame = frame;
         frame.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        View spacer = new View(this);
+        spacer.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                hideKeyboard();
+            }
+            return true;
+        });
+        frame.addView(spacer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         frame.addView(root, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -229,27 +283,50 @@ public final class ImeService extends InputMethodService implements KeyboardView
         expanded = false;
         if (expandedPanel != null) setExpanded(false);
         int type = info.inputType & InputType.TYPE_MASK_CLASS;
+        int variation = info.inputType & InputType.TYPE_MASK_VARIATION;
         numericField = type == InputType.TYPE_CLASS_NUMBER
                 || type == InputType.TYPE_CLASS_PHONE
                 || type == InputType.TYPE_CLASS_DATETIME;
+        passwordField = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
         if (keyboard != null) {
             keyboard.setDark(Prefs.dark(this));
+            // Password fields: English (or numeric) only, no
+            // candidates, no learning.
             keyboard.setMode(numericField
-                    ? KeyboardView.Mode.NUM : KeyboardView.Mode.ZH);
+                    ? KeyboardView.Mode.NUM
+                    : passwordField ? KeyboardView.Mode.EN
+                    : KeyboardView.Mode.ZH);
         }
         refreshCandidates();
     }
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
-        commitComposingRaw();
+        discardComposing();
         super.onFinishInputView(finishingInput);
     }
 
-    /** Commit any composing text and slide the keyboard away. */
+    /** Drop unconfirmed pinyin and slide the keyboard away. */
     private void hideKeyboard() {
-        commitComposingRaw();
+        discardComposing();
         requestHideSelf(0);
+    }
+
+    @Override
+    public void onComputeInsets(Insets outInsets) {
+        super.onComputeInsets(outInsets);
+        try {
+            if (inputFrame == null || root == null) return;
+            int top = inputFrame.getHeight() - root.getHeight();
+            if (top < 0) top = 0;
+            outInsets.contentTopInsets = top;
+            outInsets.visibleTopInsets = top;
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME;
+        } catch (Exception ignored) {
+        }
     }
 
     // ---- key handling ----
@@ -259,7 +336,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
         vibrate();
         if (keyboard.handleInternal(code)) {
             if (!code.equals("SHIFT") && !code.equals("SYM_PAGE")) {
-                commitComposingRaw();
+                discardComposing();
             }
             return;
         }
@@ -270,11 +347,12 @@ public final class ImeService extends InputMethodService implements KeyboardView
         if (code.startsWith("CHAR:")) {
             String ch = code.substring(5);
             if (zh && ch.length() == 1 && ch.charAt(0) >= 'a' && ch.charAt(0) <= 'z') {
+                // Unconfirmed pinyin is never filled into the
+                // input box; it only drives the candidate bar.
                 composing.append(ch);
-                ic.setComposingText(composing.toString(), 1);
                 refreshCandidates();
             } else {
-                commitComposingRaw();
+                discardComposing();
                 ic.commitText(ch, 1);
                 if (keyboard.getMode() == KeyboardView.Mode.EN) keyboard.afterLetter();
             }
@@ -285,11 +363,6 @@ public final class ImeService extends InputMethodService implements KeyboardView
             case "DEL":
                 if (composing.length() > 0) {
                     composing.deleteCharAt(composing.length() - 1);
-                    if (composing.length() == 0) {
-                        ic.finishComposingText();
-                    } else {
-                        ic.setComposingText(composing.toString(), 1);
-                    }
                     refreshCandidates();
                 } else {
                     ic.deleteSurroundingText(1, 0);
@@ -299,14 +372,16 @@ public final class ImeService extends InputMethodService implements KeyboardView
                 if (zh && !candidates.isEmpty()) {
                     pickCandidate(0);
                 } else if (composing.length() > 0) {
-                    commitComposingRaw();
+                    discardComposing();
                 } else {
                     ic.commitText(" ", 1);
                 }
                 break;
             case "ENTER":
-                if (composing.length() > 0) {
-                    commitComposingRaw();
+                if (zh && !candidates.isEmpty()) {
+                    pickCandidate(0);
+                } else if (composing.length() > 0) {
+                    discardComposing();
                 } else {
                     sendDownUpKeyEvents(android.view.KeyEvent.KEYCODE_ENTER);
                 }
@@ -316,11 +391,12 @@ public final class ImeService extends InputMethodService implements KeyboardView
         }
     }
 
-    private void commitComposingRaw() {
+    /** Drop unconfirmed pinyin without filling the input box. */
+    private void discardComposing() {
         if (composing.length() == 0) return;
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) {
-            ic.commitText(composing.toString(), 1);
+            ic.finishComposingText();
         }
         composing.setLength(0);
         candidates = java.util.Collections.emptyList();
@@ -348,7 +424,11 @@ public final class ImeService extends InputMethodService implements KeyboardView
         if (composing.length() == 0) {
             candidates = java.util.Collections.emptyList();
         } else {
-            candidates = dict.query(composing.toString(), Prefs.candidateLimit(this));
+            // Fetch at least 200 so every homophone (including
+            // rare characters) stays reachable in the expanded
+            // panel; the bar itself shows the configured count.
+            candidates = dict.query(composing.toString(),
+                    Math.max(Prefs.candidateLimit(this), 200));
         }
         refreshCandidateBar();
     }
@@ -393,9 +473,10 @@ public final class ImeService extends InputMethodService implements KeyboardView
     private void refreshCandidateBar() {
         if (candidateRow == null) return;
         boolean dark = Prefs.dark(this);
-        expandButton.setVisibility(candidates.size() > 5 ? View.VISIBLE : View.INVISIBLE);
+        int shown = Math.min(candidates.size(), Prefs.candidateLimit(this));
+        expandButton.setVisibility(candidates.size() > shown ? View.VISIBLE : View.INVISIBLE);
         candidateRow.removeAllViews();
-        for (int i = 0; i < candidates.size(); i++) {
+        for (int i = 0; i < shown; i++) {
             candidateRow.addView(candidateButton(candidates.get(i), i, dark));
         }
         candidateScroll.scrollTo(0, 0);
@@ -406,7 +487,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
             boolean overflow = candidateRow.getWidth()
                     > candidateScroll.getWidth();
             expandButton.setVisibility(
-                    candidates.size() > 5 || overflow
+                    candidates.size() > shown || overflow
                             ? View.VISIBLE : View.INVISIBLE);
         });
         if (expanded) fillExpanded(dark);
@@ -438,48 +519,41 @@ public final class ImeService extends InputMethodService implements KeyboardView
     private void fillExpanded(boolean dark) {
         expandedInner.removeAllViews();
         float density = getResources().getDisplayMetrics().density;
-        // Column rule by word length, packed into rows of 20 units
-        // (flow layout like the reference screenshot):
-        // 1 character = 4 units (5 columns), 2 = 5, 3 = 8,
-        // 4 = 10 (2 columns), 5 or more = 13.
+        // Candidate width follows word length (measured text plus
+        // padding), never stretched across a large screen. Words
+        // flow left to right and wrap when the row is full.
+        int rowCapacity = getResources().getDisplayMetrics().widthPixels
+                - (int) (72 * density); // minus right rail + margins
+        android.graphics.Paint paint = new android.graphics.Paint();
+        paint.setTextSize(20 * getResources().getDisplayMetrics().scaledDensity);
         LinearLayout row = null;
         int used = 0;
         for (int i = 0; i < candidates.size(); i++) {
             Dict.Candidate c = candidates.get(i);
-            int len = c.word.length();
-            int span = len <= 1 ? 4 : len == 2 ? 5 : len == 3 ? 8 : len == 4 ? 10 : 13;
-            if (row == null || used + span > 20) {
-                if (row != null && used < 20) {
-                    View spacer = new View(this);
-                    spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                            0, (int) (56 * density), 20 - used));
-                    row.addView(spacer);
-                }
+            int w = (int) paint.measureText(c.word) + (int) (40 * density);
+            w = Math.max(w, (int) (64 * density));
+            w = Math.min(w, rowCapacity);
+            if (row == null || used + w > rowCapacity) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 expandedInner.addView(row);
                 used = 0;
             }
             Button b = candidateButton(c, i, dark, false);
-            b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            b.setPadding((int) (16 * density), 0, (int) (8 * density), 0);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(0, 0, 0, 0);
             b.setBackgroundColor(dark ? 0xFF2C2C2E : 0xFFFFFFFF);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, (int) (56 * density), span);
+                    w, (int) (52 * density));
             int m = (int) (4 * density);
             lp.setMargins(m, m, m, m);
             b.setLayoutParams(lp);
             row.addView(b);
-            used += span;
-        }
-        if (row != null && used < 20) {
-            View spacer = new View(this);
-            spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                    0, (int) (56 * density), 20 - used));
-            row.addView(spacer);
+            used += w + 2 * m;
         }
         candidateExpanded.scrollTo(0, 0);
     }
+
 
     /** Self-drawn chevron: direction 0 = right, 1 = down, 2 = up. */
     private View chevronView(int direction, boolean dark, float density) {
@@ -529,18 +603,19 @@ public final class ImeService extends InputMethodService implements KeyboardView
 
         @Override
         protected void onMeasure(int widthSpec, int heightSpec) {
-            View content = getChildAt(0);
-            int contentHeightSpec = MeasureSpec.getMode(heightSpec)
-                    == MeasureSpec.UNSPECIFIED
-                    ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                    : MeasureSpec.makeMeasureSpec(
-                            MeasureSpec.getSize(heightSpec),
-                            MeasureSpec.AT_MOST);
-            content.measure(widthSpec, contentHeightSpec);
-            int w = content.getMeasuredWidth();
-            int h = content.getMeasuredHeight();
-            if (getChildCount() > 1) {
-                getChildAt(1).measure(
+            int w = MeasureSpec.getSize(widthSpec);
+            int h = MeasureSpec.getSize(heightSpec);
+            // child 0: full-screen transparent intercept layer
+            getChildAt(0).measure(
+                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+            // child 1: keyboard content, wrap height
+            View content = getChildAt(1);
+            content.measure(widthSpec,
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST));
+            // child 2: preview bubble overlay, full size
+            if (getChildCount() > 2) {
+                getChildAt(2).measure(
                         MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
                         MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
             }
@@ -549,8 +624,14 @@ public final class ImeService extends InputMethodService implements KeyboardView
 
         @Override
         protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            for (int i = 0; i < getChildCount(); i++) {
-                getChildAt(i).layout(0, 0, r - l, b - t);
+            int w = r - l;
+            int h = b - t;
+            getChildAt(0).layout(0, 0, w, h);
+            View content = getChildAt(1);
+            int ch = content.getMeasuredHeight();
+            content.layout(0, h - ch, w, h);
+            if (getChildCount() > 2) {
+                getChildAt(2).layout(0, 0, w, h);
             }
         }
     }
