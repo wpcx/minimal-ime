@@ -275,6 +275,10 @@ return row;
 }
 
 private void addLetterRows(boolean zh) {
+if (!zh) {
+// English keyboard carries a number row on top.
+rows.add(rowOf("1234567890"));
+}
 rows.add(rowOf("qwertyuiop"));
 rows.add(rowOf("asdfghjkl"));
 List<Key> r3 = new ArrayList<>();
@@ -355,9 +359,15 @@ rows.add(r5);
 }
 
 private float rowHeightPx() {
+return rowHeightPx(0);
+}
+
+private float rowHeightPx(int rowIndex) {
 float density = getResources().getDisplayMetrics().density;
 // Large-screen positioning: the 26-key keyboard (ZH/EN) is
 // taller, 84dp per row; number/symbol panels stay at 70dp.
+// The English number row on top is shorter (56dp).
+if (mode == Mode.EN && rowIndex == 0) return 56f * density;
 boolean letters = mode == Mode.ZH || mode == Mode.EN;
 return (letters ? 84f : 70f) * density;
 }
@@ -365,7 +375,9 @@ return (letters ? 84f : 70f) * density;
 @Override
 protected void onMeasure(int widthSpec, int heightSpec) {
 int w = MeasureSpec.getSize(widthSpec);
-int h = (int) (rowHeightPx() * rows.size()) + getPaddingTop() + getPaddingBottom();
+float totalH = 0;
+for (int i = 0; i < rows.size(); i++) totalH += rowHeightPx(i);
+int h = (int) totalH + getPaddingTop() + getPaddingBottom();
 setMeasuredDimension(w, h);
 }
 
@@ -373,16 +385,17 @@ private void layoutKeys() {
 float density = getResources().getDisplayMetrics().density;
 float gap = 4f * density;
 float pad = 4f * density;
-float rowH = rowHeightPx();
 float availW = getWidth() - pad * 2;
+float yCursor = pad;
 for (int r = 0; r < rows.size(); r++) {
+float rowH = rowHeightPx(r);
 List<Key> row = rows.get(r);
 float totalWeight = 0;
 for (Key k: row) totalWeight += weightOf(k);
 // Centre the short second letter row (asdfghjkl, 9 keys) inside the
 // same 10-unit grid as the first row: reserve one extra unit so the
 // half-key indent on each side cannot push the last key off-screen.
-boolean indentRow = (mode == Mode.ZH || mode == Mode.EN) && r == 1;
+boolean indentRow = (mode == Mode.ZH && r == 1) || (mode == Mode.EN && r == 2);
 if (indentRow) totalWeight += 1f;
 float unit = (availW - gap * (row.size() - 1)) / totalWeight;
 float x = pad;
@@ -391,9 +404,10 @@ for (Key k: row) {
 k.w = unit * weightOf(k);
 k.h = rowH - gap;
 k.x = x;
-k.y = pad + r * rowH;
+k.y = yCursor;
 x += k.w + gap;
 }
+yCursor += rowH;
 }
 }
 
