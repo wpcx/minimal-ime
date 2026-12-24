@@ -257,7 +257,18 @@ public final class ImeService extends InputMethodService implements KeyboardView
         View spacer = new View(this);
         spacer.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                hideKeyboard();
+                // Pass-through zones (input-bar band above the
+                // keyboard where the app send button sits, and
+                // the top strip where window close buttons sit)
+                // are excluded from the touchable region; if an
+                // OEM ignores the region, still refuse to hide
+                // for taps there.
+                float dens = getResources().getDisplayMetrics().density;
+                float y = event.getY();
+                int kbTop = root != null ? root.getTop() : v.getHeight();
+                boolean inBand = y >= kbTop - 144 * dens && y < kbTop;
+                boolean inTopStrip = y < 80 * dens;
+                if (!inBand && !inTopStrip) hideKeyboard();
             }
             return true;
         });
@@ -301,6 +312,9 @@ public final class ImeService extends InputMethodService implements KeyboardView
                     : KeyboardView.Mode.ZH);
         }
         refreshCandidates();
+        if (inputFrame != null) {
+            inputFrame.post(() -> inputFrame.requestLayout());
+        }
     }
 
     @Override
@@ -320,14 +334,52 @@ public final class ImeService extends InputMethodService implements KeyboardView
         super.onComputeInsets(outInsets);
         try {
             if (inputFrame == null || root == null) return;
-            int top = inputFrame.getHeight() - root.getHeight();
+            float dens = getResources().getDisplayMetrics().density;
+            int[] frameLoc = new int[2];
+            inputFrame.getLocationInWindow(frameLoc);
+            int frameW = inputFrame.getWidth();
+            int frameH = inputFrame.getHeight();
+            int top;
+            if (root.getHeight() > 0 && frameH > 0) {
+                top = frameLoc[1] + root.getTop();
+            } else {
+                View decor = getWindow().getWindow().getDecorView();
+                int decorH = decor.getHeight();
+                if (decorH <= 0) {
+                    decorH = getResources().getDisplayMetrics().heightPixels;
+                }
+                if (frameW <= 0) frameW = decor.getWidth();
+                if (frameH <= 0) frameH = decorH;
+                // candidate bar 54dp + 4 rows x 84dp
+                top = decorH - Math.round(390f * dens);
+            }
             if (top < 0) top = 0;
             outInsets.contentTopInsets = top;
             outInsets.visibleTopInsets = top;
-            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME;
+            // Touchable region excludes two pass-through zones so
+            // taps there reach the app and never hide the
+            // keyboard: the 144dp input-bar band directly above
+            // the keyboard (app send button / input field) and
+            // the 80dp top strip (window close buttons). Between
+            // them the spacer still catches taps for
+            // tap-elsewhere-to-dismiss without penetration.
+            int winW = frameLoc[0] + frameW;
+            int winH = frameLoc[1] + frameH;
+            if (winW > 0 && winH > 0 && top > 0) {
+                int bandTop = top - Math.round(144f * dens);
+                int stripBottom = Math.round(80f * dens);
+                if (bandTop < stripBottom) bandTop = stripBottom;
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION;
+                outInsets.touchableRegion.set(0, stripBottom, winW, bandTop);
+                outInsets.touchableRegion.union(
+                        new android.graphics.Rect(0, top, winW, winH));
+            } else {
+                outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_FRAME;
+            }
         } catch (Exception ignored) {
         }
     }
+
 
     // ---- key handling ----
 
