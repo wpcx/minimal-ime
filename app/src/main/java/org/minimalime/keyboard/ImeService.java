@@ -134,7 +134,7 @@ public final class ImeService extends InputMethodService implements KeyboardView
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        int barH = (int) (54 * density);
+        int barH = (int) ((KeyboardView.isCompact(this) ? 46 : 54) * density);
         bar.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, barH));
 
@@ -350,8 +350,9 @@ public final class ImeService extends InputMethodService implements KeyboardView
                 }
                 if (frameW <= 0) frameW = decor.getWidth();
                 if (frameH <= 0) frameH = decorH;
-                // candidate bar 54dp + 4 rows x 84dp
-                top = decorH - Math.round(390f * dens);
+                // candidate bar + 4 letter rows (compact-aware)
+                top = decorH - Math.round(
+                        (KeyboardView.isCompact(this) ? 278f : 390f) * dens);
             }
             if (top < 0) top = 0;
             outInsets.contentTopInsets = top;
