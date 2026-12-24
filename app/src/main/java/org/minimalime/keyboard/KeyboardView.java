@@ -75,6 +75,12 @@ private boolean capsLock = false;
 private int symbolPage = 0;
 private boolean dark = false;
 private Key pressed;
+// Multi-touch: each finger tracks its own key, so fast
+// two-thumb typing cannot swallow keys (previously one shared
+// pressed key meant the second finger overwrote the first and
+// its lift fired nothing).
+private final java.util.Map<Integer, Key> activePointers =
+new java.util.HashMap<>();
 private Listener listener;
 private PreviewOverlay previewOverlay;
 private final Handler handler = new Handler(Looper.getMainLooper());
@@ -362,13 +368,25 @@ private float rowHeightPx() {
 return rowHeightPx(0);
 }
 
+public static boolean isCompact(android.content.Context ctx) {
+// Phones / small screens: narrow smallest width, or short
+// height (landscape phone). Large screens keep tall keys.
+android.content.res.Configuration c =
+ctx.getResources().getConfiguration();
+return c.smallestScreenWidthDp < 600 || c.screenHeightDp < 500;
+}
+
 private float rowHeightPx(int rowIndex) {
 float density = getResources().getDisplayMetrics().density;
-// Large-screen positioning: the 26-key keyboard (ZH/EN) is
-// taller, 84dp per row; number/symbol panels stay at 70dp.
-// The English number row on top is shorter (56dp).
-if (mode == Mode.EN && rowIndex == 0) return 56f * density;
+// Large screen: 26-key rows 84dp, number/symbol 70dp,
+// English number row 56dp. Small screen (phone): 58/50/42dp
+// so the keyboard does not cover half the display.
+boolean compact = isCompact(getContext());
+if (mode == Mode.EN && rowIndex == 0) {
+return (compact ? 42f : 56f) * density;
+}
 boolean letters = mode == Mode.ZH || mode == Mode.EN;
+if (compact) return (letters ? 58f : 50f) * density;
 return (letters ? 84f : 70f) * density;
 }
 
@@ -648,6 +666,7 @@ canvas.drawText(k.label, bcx, ty, paint);
 
 @Override
 protected void onDetachedFromWindow() {
+activePointers.clear();
 pressed = null;
 stopRepeat();
 super.onDetachedFromWindow();
@@ -667,42 +686,54 @@ case MotionEvent.ACTION_DOWN:
 case MotionEvent.ACTION_POINTER_DOWN: {
 layoutKeys();
 int idx = e.getActionIndex();
-pressed = keyAt(e.getX(idx), e.getY(idx));
-invalidate(); // pressed highlight + preview bubble
-if (pressed!= null && "DEL".equals(pressed.code)) {
-startRepeat();
-}
+Key k = keyAt(e.getX(idx), e.getY(idx));
+activePointers.put(e.getPointerId(idx), k);
+pressed = k;
+invalidate();
+if (k != null && "DEL".equals(k.code)) startRepeat();
 return true;
 }
 case MotionEvent.ACTION_MOVE: {
-Key k = keyAt(e.getX(), e.getY());
-if (k!= pressed) {
+// Slide-to-correct only for the most recent finger.
+for (int i = 0; i < e.getPointerCount(); i++) {
+int id = e.getPointerId(i);
+Key old = activePointers.get(id);
+Key k = keyAt(e.getX(i), e.getY(i));
+if (k != old) {
+activePointers.put(id, k);
+if (pressed == old) {
 stopRepeat();
 pressed = k;
+if (k != null && "DEL".equals(k.code)) startRepeat();
+}
+}
+}
 invalidate();
-if (pressed!= null && "DEL".equals(pressed.code)) {
-startRepeat();
-}
-}
 return true;
 }
 case MotionEvent.ACTION_UP:
 case MotionEvent.ACTION_POINTER_UP: {
-stopRepeat();
-Key k = keyAt(e.getX(), e.getY());
-Key target = (k!= null && k == pressed)? k: pressed;
-pressed = null;
-invalidate(); // bubble disappears
-if (target!= null && listener!= null &&!repeatFired) {
+int idx = e.getActionIndex();
+int id = e.getPointerId(idx);
+Key down = activePointers.remove(id);
+Key k = keyAt(e.getX(idx), e.getY(idx));
+Key target = (k != null && k == down) ? k : down;
+if (down != null && "DEL".equals(down.code)) stopRepeat();
+pressed = activePointers.isEmpty() ? null
+: activePointers.values().iterator().next();
+invalidate();
+if (target != null && listener != null && !repeatFired) {
 listener.onKey(target.code);
 }
-repeatFired = false;
+if (activePointers.isEmpty()) repeatFired = false;
 performClick();
 return true;
 }
 case MotionEvent.ACTION_CANCEL: {
 stopRepeat();
+activePointers.clear();
 pressed = null;
+repeatFired = false;
 invalidate();
 return true;
 }
@@ -716,12 +747,17 @@ public boolean performClick() {
 return super.performClick();
 }
 
+private Key findDelKey() {
+for (Key k : allKeys) if ("DEL".equals(k.code)) return k;
+return null;
+}
+
 private void startRepeat() {
 stopRepeat();
 repeatTask = new Runnable() {
 @Override
 public void run() {
-if (pressed!= null && listener!= null) {
+if (activePointers.containsValue(findDelKey()) && listener!= null) {
 repeatFired = true;
 listener.onKey("DEL");
 handler.postDelayed(this, 60);
